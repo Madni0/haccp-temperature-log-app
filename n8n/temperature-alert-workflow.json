@@ -1,0 +1,50 @@
+{
+  "name": "TempCheck - temperature alert to manager (SMS + Slack)",
+  "nodes": [
+    {
+      "parameters": { "httpMethod": "POST", "path": "tempcheck-alert", "responseMode": "onReceived", "options": {} },
+      "id": "b1f0c7a2-0001-4c1a-9a01-000000000001",
+      "name": "TempCheck alert webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [0, 0],
+      "webhookId": "tempcheck-alert"
+    },
+    {
+      "parameters": {
+        "from": "={{ $env.TWILIO_FROM }}",
+        "to": "={{ $env.MANAGER_PHONE }}",
+        "message": "={{ $json.body.text }}",
+        "options": {}
+      },
+      "id": "b1f0c7a2-0002-4c1a-9a01-000000000002",
+      "name": "SMS the manager (Twilio)",
+      "type": "n8n-nodes-base.twilio",
+      "typeVersion": 1,
+      "position": [260, -100]
+    },
+    {
+      "parameters": {
+        "select": "channel",
+        "channelId": { "__rl": true, "value": "#kitchen-alerts", "mode": "name" },
+        "text": "=:thermometer: {{ $json.body.text }}",
+        "otherOptions": {}
+      },
+      "id": "b1f0c7a2-0003-4c1a-9a01-000000000003",
+      "name": "Post to Slack #kitchen-alerts",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.2,
+      "position": [260, 100]
+    }
+  ],
+  "connections": {
+    "TempCheck alert webhook": {
+      "main": [[
+        { "node": "SMS the manager (Twilio)", "type": "main", "index": 0 },
+        { "node": "Post to Slack #kitchen-alerts", "type": "main", "index": 0 }
+      ]]
+    }
+  },
+  "settings": { "executionOrder": "v1" },
+  "pinData": {}
+}
