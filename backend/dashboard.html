@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TempCheck - Manager dashboard</title>
+<style>
+  :root { --ink:#14202b; --muted:#5d6b78; --line:#e3e8ee; --ok:#11845b; --okbg:#e6f6ef;
+          --bad:#c8322b; --badbg:#fdeceb; --warn:#a35f00; --warnbg:#fff4e0; --brand:#0f5b8c; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family: Inter, system-ui, -apple-system, Segoe UI, sans-serif; color:var(--ink); background:#f4f6f9; }
+  header { background:#fff; border-bottom:1px solid var(--line); padding:14px 22px; display:flex; align-items:center; gap:12px; }
+  .logo { width:30px; height:30px; border-radius:8px; background:var(--brand); color:#fff; display:grid; place-items:center; font-weight:800; }
+  header h1 { font-size:17px; margin:0; }
+  header .sub { color:var(--muted); font-size:13px; }
+  header a { margin-left:auto; font-size:13px; color:var(--brand); text-decoration:none; border:1px solid var(--line); padding:7px 11px; border-radius:8px; background:#fff; }
+  main { padding:18px 22px; display:grid; gap:16px; }
+  .kpis { display:grid; grid-template-columns:repeat(3,1fr); gap:12px; }
+  .kpi { background:#fff; border:1px solid var(--line); border-radius:12px; padding:12px 14px; }
+  .kpi b { font-size:24px; display:block; }
+  .kpi span { color:var(--muted); font-size:12.5px; }
+  .units { display:grid; grid-template-columns:repeat(2,1fr); gap:12px; }
+  .unit { background:#fff; border:1px solid var(--line); border-radius:12px; padding:12px 14px; border-left:5px solid #c9d2db; transition: background .3s; }
+  .unit.ok { border-left-color:var(--ok); }
+  .unit.bad { border-left-color:var(--bad); background:var(--badbg); }
+  .unit.warn { border-left-color:var(--warn); background:var(--warnbg); }
+  .unit .name { font-weight:650; font-size:14px; }
+  .unit .temp { font-size:26px; font-weight:750; margin-top:4px; }
+  .unit .meta { color:var(--muted); font-size:12.5px; margin-top:2px; }
+  .pill { display:inline-block; font-size:11.5px; font-weight:700; padding:3px 8px; border-radius:999px; margin-left:6px; vertical-align:middle; }
+  .pill.ok { background:var(--okbg); color:var(--ok); } .pill.bad { background:var(--bad); color:#fff; }
+  .pill.warn { background:#ffe3b3; color:var(--warn); } .pill.due { background:#eef1f4; color:var(--muted); }
+  .panel { background:#fff; border:1px solid var(--line); border-radius:12px; padding:12px 14px; }
+  .panel h2 { font-size:13.5px; margin:0 0 8px; color:var(--muted); text-transform:uppercase; letter-spacing:.04em; }
+  .sms { font-size:13px; padding:8px 10px; border-radius:10px; background:#eef5fb; margin-top:6px; }
+  .sms small { color:var(--muted); display:block; }
+  table { width:100%; border-collapse:collapse; font-size:13px; }
+  td, th { text-align:left; padding:6px 4px; border-bottom:1px solid var(--line); }
+  th { color:var(--muted); font-weight:600; font-size:12px; }
+  .r-bad td { color:var(--bad); font-weight:600; }
+  .empty { color:var(--muted); font-size:13px; }
+</style>
+</head>
+<body>
+<header>
+  <div class="logo">T</div>
+  <div><h1>TempCheck - Manager</h1><div class="sub" id="biz">Loading...</div></div>
+  <a href="/api/report.csv" download="temperature-log.csv">Inspector CSV</a>
+</header>
+<main>
+  <div class="kpis">
+    <div class="kpi"><b id="k-done">-</b><span>units checked today</span></div>
+    <div class="kpi"><b id="k-alerts">-</b><span>open temperature alerts</span></div>
+    <div class="kpi"><b id="k-read">-</b><span>readings logged today</span></div>
+  </div>
+  <div class="units" id="units"></div>
+  <div class="panel"><h2>Manager alerts (simulated SMS)</h2><div id="outbox" class="empty">No alerts today.</div></div>
+  <div class="panel"><h2>Today's log</h2><table><thead><tr><th>Time</th><th>Unit</th><th>Temp</th><th>By</th><th>Status</th></tr></thead><tbody id="log"></tbody></table></div>
+</main>
+<script>
+const t = s => s ? s.slice(11,16) : '';
+async function load() {
+  const d = await (await fetch('/api/today')).json();
+  document.getElementById('biz').textContent = d.business + ' · sample data';
+  document.getElementById('k-done').textContent = d.checks_done + ' / ' + d.checks_total;
+  const open = d.units.filter(u => u.alert).length;
+  const ka = document.getElementById('k-alerts'); ka.textContent = open; ka.style.color = open ? 'var(--bad)' : 'var(--ok)';
+  document.getElementById('k-read').textContent = d.readings.length;
+  document.getElementById('units').innerHTML = d.units.map(u => {
+    const L = u.latest, A = u.alert;
+    const limit = u.max !== null ? 'max ' + u.max + '°F' : 'min ' + u.min + '°F';
+    let cls = '', pill = '<span class="pill due">Due</span>', meta = 'Limit ' + limit + ' · not checked yet';
+    if (L) { cls = 'ok'; pill = '<span class="pill ok">OK</span>'; meta = 'Limit ' + limit + ' · ' + L.staff + ' at ' + t(L.created_at); }
+    if (A && A.state === 'open') { cls = 'bad'; pill = '<span class="pill bad">OUT OF RANGE</span>'; meta = 'Limit ' + limit + ' · waiting for corrective action'; }
+    if (A && A.state === 'action_taken') { cls = 'warn'; pill = '<span class="pill warn">Re-check ' + t(A.recheck_due) + '</span>'; meta = 'Action: ' + A.action + ' (' + A.action_by + ')'; }
+    return `<div class="unit ${cls}"><div class="name">${u.name}${pill}</div><div class="temp">${L ? L.value + '°F' : '--'}</div><div class="meta">${meta}</div></div>`;
+  }).join('');
+  document.getElementById('outbox').innerHTML = d.outbox.length ? d.outbox.map(o => `<div class="sms">${o.body}<small>to manager · ${t(o.created_at)} · ${o.channel}</small></div>`).join('') : 'No alerts today.';
+  document.getElementById('log').innerHTML = d.readings.slice(0,6).map(r => `<tr class="${r.status==='ok'?'':'r-bad'}"><td>${t(r.created_at)}</td><td>${r.unit}${r.is_recheck?' (re-check)':''}</td><td>${r.value}°F</td><td>${r.staff}</td><td>${r.status==='ok'?'OK':'Out of range'}</td></tr>`).join('') || '<tr><td colspan="5" class="empty">No readings yet.</td></tr>';
+}
+load(); setInterval(load, 1000);
+</script>
+</body>
+</html>
